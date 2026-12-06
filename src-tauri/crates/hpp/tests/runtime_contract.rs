@@ -142,3 +142,47 @@ async fn runtime_errors_logging_and_snapshots_follow_contract() {
         .iter()
         .all(|line| line["text"].as_str().unwrap_or("").len() <= 2048));
 }
+
+#[tokio::test]
+async fn url_search_and_hash_follow_whatwg() {
+    let dir = tempfile::tempdir().unwrap();
+    let manager = PluginManager::open(dir.path().into()).unwrap();
+    let source = r#"
+      export const meta={id:'fixture.url',name:'URL contract',version:'1.0.0',protocol:1};
+      export default ()=>({
+        media:{getDetail(){},resolvePlayback(){}},
+        search:{async search(){
+          const emptyQ=new URL('https://example.com/?');
+          const emptyH=new URL('https://example.com/#');
+          const u=new URL('https://example.com/?a=1#x');
+          u.search='??a=1'; const q2=u.search;
+          u.search='?'; const qEmpty=[u.search,u.href];
+          u.search=''; const qCleared=u.href;
+          u.hash='##top'; const h2=u.hash;
+          u.hash='#'; const hEmpty=[u.hash,u.href];
+          u.hash=''; const hCleared=u.href;
+          return {items:[{id:'x',title:JSON.stringify([emptyQ.search,emptyH.hash,q2,qEmpty,qCleared,h2,hEmpty,hCleared])}]};
+        }}
+      });"#;
+    assert_eq!(
+        manager
+            .import_code(source.into(), None, false)
+            .await
+            .unwrap()
+            .status,
+        "ready"
+    );
+    let value = manager
+        .call(
+            "fixture.url",
+            "search.search",
+            json!({"query":"url"}),
+            "url".into(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        value["items"][0]["title"],
+        r###"["","","??a=1",["","https://example.com/?#x"],"https://example.com/#x","##top",["","https://example.com/#"],"https://example.com/"]"###
+    );
+}
