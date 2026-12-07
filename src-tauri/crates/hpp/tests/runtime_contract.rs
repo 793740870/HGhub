@@ -186,3 +186,42 @@ async fn url_search_and_hash_follow_whatwg() {
         r###"["","","??a=1",["","https://example.com/?#x"],"https://example.com/#x","##top",["","https://example.com/#"],"https://example.com/"]"###
     );
 }
+
+#[tokio::test]
+async fn decode_text_does_not_bom_sniff_other_encodings() {
+    let dir = tempfile::tempdir().unwrap();
+    let manager = PluginManager::open(dir.path().into()).unwrap();
+    let source = r#"
+      export const meta={id:'fixture.decode',name:'Decode contract',version:'1.0.0',protocol:1};
+      export default hg=>({
+        media:{getDetail(){},resolvePlayback(){}},
+        search:{async search(){
+          const gbk=new TextDecoder('gbk').decode(new Uint8Array([0xef,0xbb,0xbf,0xb5]));
+          const gbkCodec=hg.codec.decodeText(new Uint8Array([0xef,0xbb,0xbf,0xb5]),'gbk');
+          const utf8=new TextDecoder('utf-8').decode(new Uint8Array([0xff,0xfe,0x61,0x00]));
+          const utf8Bom=new TextDecoder('utf-8').decode(new Uint8Array([0xef,0xbb,0xbf,0x68,0x69]));
+          return {items:[{id:'x',title:JSON.stringify([gbk,gbkCodec,utf8,utf8Bom])}]};
+        }}
+      });"#;
+    assert_eq!(
+        manager
+            .import_code(source.into(), None, false)
+            .await
+            .unwrap()
+            .status,
+        "ready"
+    );
+    let value = manager
+        .call(
+            "fixture.decode",
+            "search.search",
+            json!({"query":"decode"}),
+            "decode".into(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        value["items"][0]["title"],
+        json!(["锘康", "锘康", "\u{FFFD}\u{FFFD}a\u{0000}", "hi"]).to_string()
+    );
+}
