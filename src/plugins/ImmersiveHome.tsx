@@ -39,7 +39,9 @@ function HomePlayback({ open, manage, settings, active = true }: { open: OpenMed
   const host = useHost(), request = usePluginRequests(), app = useStore();
   const available = playbackSources(host.sources);
   const chosen = host.prefs.homeMode === "all" ? available : host.prefs.homeIds.flatMap(id => available.find(p => p.meta.id === id) || []).slice(0, host.prefs.homeMode === "single" ? 1 : undefined);
-  const signature = chosen.map(p => p.meta.id + p.revision).join("|");
+  // Key on id/version/endpoint so a cold-start cache paint is not discarded
+  // when `list` assigns a fresh revision after workers re-initialize.
+  const signature = chosen.map(p => `${p.meta.id}@${p.meta.version}:${p.endpoint?.id ?? ""}`).join("|");
   const [queue, setQueue] = useState<QueueItem[]>([]), [index, setIndex] = useState(0), [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({}), [round, setRound] = useState(0);
   const pages = useRef(new Map<string, SourcePage>()), generation = useRef(0), loading = useRef(false), ids = useRef(new Set<string>());

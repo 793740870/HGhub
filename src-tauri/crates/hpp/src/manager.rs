@@ -410,9 +410,10 @@ impl PluginManager {
             .values()
             .cloned()
             .collect::<Vec<_>>();
-        let mut out = vec![];
-        for p in all {
-            let mut p = p.lock().await;
+        // Cold start initializes every enabled plugin; parallelize so one slow
+        // endpoints.list/network probe does not serialize the whole home screen.
+        futures_util::future::join_all(all.into_iter().map(|plugin| async move {
+            let mut p = plugin.lock().await;
             if p.entry.enabled && p.worker.is_none() && p.error.is_none() {
                 if let Err(error) = self.initialize(&mut p, true).await {
                     p.error = Some(error);
@@ -424,9 +425,9 @@ impl PluginManager {
                 .join(&p.entry.meta.id)
                 .join("plugin.previous.json")
                 .exists();
-            out.push(info);
-        }
-        out
+            info
+        }))
+        .await
     }
     pub async fn initialize_enabled(&self) {
         let _mutation = self.mutation.lock().await;
