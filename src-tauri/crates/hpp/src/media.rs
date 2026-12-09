@@ -118,6 +118,13 @@ impl MediaSessions {
             .values()
             .any(|s| !s.cancel.is_cancelled() && s.playback.load(Ordering::Acquire))
     }
+    pub fn has_active_plugin_session(&self, id: &str) -> bool {
+        self.sessions
+            .lock()
+            .unwrap()
+            .values()
+            .any(|s| !s.cancel.is_cancelled() && s.providers.contains_key(id))
+    }
     pub fn activity(&self, id: &str, playing: bool, version: Option<u64>) -> Result<()> {
         let all = self.sessions.lock().unwrap();
         let session = all
