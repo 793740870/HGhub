@@ -38,7 +38,9 @@ export const useHost = () => useContext(Ctx);
 export const libraryKey = (pluginId: string, mediaId: string) => JSON.stringify([pluginId, mediaId]);
 export function HostProvider({ children }: { children: React.ReactNode }) {
   const [cached] = useState(readCachedPlugins);
-  const [plugins, setPlugins] = useState<InstalledPlugin[]>(cached), [library, setLibrary] = useState<LibraryEntry[]>([]), [error, setError] = useState(""), [ready, setReady] = useState(cached.length > 0);
+  const [plugins, setPlugins] = useState<InstalledPlugin[]>(cached), [library, setLibrary] = useState<LibraryEntry[]>([]), [error, setError] = useState("");
+  // Cache may paint the list early, but home must wait for a real list() round-trip.
+  const [ready, setReady] = useState(false);
   const [authPrompt, setAuthPrompt] = useState<{ id: string; message: string } | null>(null);
   const [updates, setUpdates] = useState(emptyUpdateState), startup = useRef<Promise<UpdateState> | null>(null), updateBusy = useRef(false);
   const refreshUpdates = useCallback(async () => { setUpdates(await pluginCommand<UpdateState>("updates.state")); }, []);
@@ -80,7 +82,13 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
       try { localStorage.setItem("hpp.plugins", JSON.stringify(list)); } catch { /* cache is best-effort */ }
       setError("");
     }
-    catch (e) { setError(pluginError(e)); } finally { setReady(true); }
+    catch (e) {
+      setError(pluginError(e));
+      // A failed list() must not leave a stale cache painting as healthy sources.
+      try { localStorage.removeItem("hpp.plugins"); } catch { /* ignore */ }
+      setPlugins([]);
+    }
+    finally { setReady(true); }
   }, []);
   useEffect(() => {
     void reload(); void refreshLibrary().catch(e => setError(pluginError(e)));

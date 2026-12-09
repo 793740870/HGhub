@@ -15,6 +15,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Instant,
 };
+use futures_util::StreamExt;
 
 #[path = "distribution.rs"]
 mod distribution;
@@ -410,9 +411,10 @@ impl PluginManager {
             .values()
             .cloned()
             .collect::<Vec<_>>();
-        // Cold start initializes every enabled plugin; parallelize so one slow
-        // endpoints.list/network probe does not serialize the whole home screen.
-        futures_util::future::join_all(all.into_iter().map(|plugin| async move {
+        // Cold start initializes every enabled plugin; cap concurrency so
+        // low-end devices do not spawn every JS worker and endpoints.list
+        // probe at once (one slow probe still must not serialize the rest).
+        let mut out = futures_util::stream::iter(all.into_iter().map(|plugin| async move {
             let mut p = plugin.lock().await;
             if p.entry.enabled && p.worker.is_none() && p.error.is_none() {
                 if let Err(error) = self.initialize(&mut p, true).await {
@@ -427,7 +429,12 @@ impl PluginManager {
                 .exists();
             info
         }))
-        .await
+        .buffer_unordered(4)
+        .collect::<Vec<_>>()
+        .await;
+        // buffer_unordered finishes out of order; restore BTreeMap key order.
+        out.sort_by(|a, b| a.meta.id.cmp(&b.meta.id));
+        out
     }
     pub async fn initialize_enabled(&self) {
         let _mutation = self.mutation.lock().await;
