@@ -19,6 +19,13 @@ function readPreferences(): Preferences {
     p.mature = raw.mature === true; p.playbackFallback = raw.playbackFallback !== false; p.autoNext = raw.autoNext !== false; p.homeAutoPlay = raw.homeAutoPlay !== false; return p;
   } catch { return defaults; }
 }
+// Cold start paints from the last known plugin list while `list` re-validates in the background.
+function readCachedPlugins(): InstalledPlugin[] {
+  try {
+    const raw = JSON.parse(localStorage.getItem("hpp.plugins") || "[]");
+    return Array.isArray(raw) ? raw.filter(p => p && typeof p === "object" && p.meta?.id) : [];
+  } catch { return []; }
+}
 const Ctx = createContext<{
   sourceTags: SourceTag[]; saveSourceTags: (tags: SourceTag[]) => void;
   plugins: InstalledPlugin[]; sources: InstalledPlugin[]; library: LibraryEntry[]; error: string; ready: boolean;
@@ -30,7 +37,10 @@ const Ctx = createContext<{
 export const useHost = () => useContext(Ctx);
 export const libraryKey = (pluginId: string, mediaId: string) => JSON.stringify([pluginId, mediaId]);
 export function HostProvider({ children }: { children: React.ReactNode }) {
-  const [plugins, setPlugins] = useState<InstalledPlugin[]>([]), [library, setLibrary] = useState<LibraryEntry[]>([]), [error, setError] = useState(""), [ready, setReady] = useState(false);
+  const [cached] = useState(readCachedPlugins);
+  const [plugins, setPlugins] = useState<InstalledPlugin[]>(cached), [library, setLibrary] = useState<LibraryEntry[]>([]), [error, setError] = useState("");
+  // Cache may paint the list early, but home must wait for a real list() round-trip.
+  const [ready, setReady] = useState(false);
   const [authPrompt, setAuthPrompt] = useState<{ id: string; message: string } | null>(null);
   const [updates, setUpdates] = useState(emptyUpdateState), startup = useRef<Promise<UpdateState> | null>(null), updateBusy = useRef(false);
   const refreshUpdates = useCallback(async () => { setUpdates(await pluginCommand<UpdateState>("updates.state")); }, []);
@@ -66,8 +76,19 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => { try { localStorage.setItem("hpp.preferences", JSON.stringify(prefs)); } catch { setError("无法保存显示偏好"); } }, [prefs]);
   const refreshLibrary = useCallback(async () => { setLibrary(await pluginCommand<LibraryEntry[]>("library.list")); }, []);
   const reload = useCallback(async () => {
-    try { setPlugins(await pluginCommand<InstalledPlugin[]>("list")); setError(""); }
-    catch (e) { setError(pluginError(e)); } finally { setReady(true); }
+    try {
+      const list = await pluginCommand<InstalledPlugin[]>("list");
+      setPlugins(list);
+      try { localStorage.setItem("hpp.plugins", JSON.stringify(list)); } catch { /* cache is best-effort */ }
+      setError("");
+    }
+    catch (e) {
+      setError(pluginError(e));
+      // A failed list() must not leave a stale cache painting as healthy sources.
+      try { localStorage.removeItem("hpp.plugins"); } catch { /* ignore */ }
+      setPlugins([]);
+    }
+    finally { setReady(true); }
   }, []);
   useEffect(() => {
     void reload(); void refreshLibrary().catch(e => setError(pluginError(e)));
