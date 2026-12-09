@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IHeartF, IPlayF } from "../icons";
 import { useAssetUrls } from "./MediaCards";
 import type { SearchHit } from "./searchModel";
@@ -8,9 +8,16 @@ type Poster = { hit: SearchHit; group: SearchHit[]; index: number };
 
 function PosterCover({ url, title }: { url?: string; title: string }) {
   const [failed, setFailed] = useState(false);
-  return url && !failed
-    ? <img src={url} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" onError={() => setFailed(true)}/>
-    : <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-mut text-3xl">{title.slice(0, 2)}</span>;
+  const [attempt, setAttempt] = useState(0);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  if (!url || failed) return <span aria-hidden="true" className="absolute inset-0 grid place-items-center text-mut text-3xl">{[...title].slice(0, 2).join("")}</span>;
+  return <img key={attempt} src={url} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover"
+    onError={() => {
+      // 签名链接偶发 404：同一地址自动重试一次，仍失败才落占位。
+      if (attempt > 0) setFailed(true);
+      else timer.current = window.setTimeout(() => setAttempt(1), 800);
+    }}/>;
 }
 
 // Reuses the historical WaterfallCard presentation; each plugin prepares its own protected images in a batch.

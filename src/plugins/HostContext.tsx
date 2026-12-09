@@ -28,7 +28,7 @@ function readCachedPlugins(): InstalledPlugin[] {
 }
 const Ctx = createContext<{
   sourceTags: SourceTag[]; saveSourceTags: (tags: SourceTag[]) => void;
-  plugins: InstalledPlugin[]; sources: InstalledPlugin[]; library: LibraryEntry[]; error: string; ready: boolean;
+  plugins: InstalledPlugin[]; sources: InstalledPlugin[]; library: LibraryEntry[]; error: string; ready: boolean; reloading: boolean;
   reload: () => Promise<void>; refreshLibrary: () => Promise<void>; prefs: Preferences; setPrefs: (p: Partial<Preferences>) => void;
   put: (pluginId: string, item: MediaItem, changes?: { favorite?: boolean; tracking?: boolean; latestLabel?: string }) => Promise<void>;
   authPrompt: { id: string; message: string } | null; clearAuth: () => void;
@@ -40,7 +40,7 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
   const [cached] = useState(readCachedPlugins);
   const [plugins, setPlugins] = useState<InstalledPlugin[]>(cached), [library, setLibrary] = useState<LibraryEntry[]>([]), [error, setError] = useState("");
   // Cache may paint the list early, but home must wait for a real list() round-trip.
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState(false), [reloading, setReloading] = useState(false);
   const [authPrompt, setAuthPrompt] = useState<{ id: string; message: string } | null>(null);
   const [updates, setUpdates] = useState(emptyUpdateState), startup = useRef<Promise<UpdateState> | null>(null), updateBusy = useRef(false);
   const refreshUpdates = useCallback(async () => { setUpdates(await pluginCommand<UpdateState>("updates.state")); }, []);
@@ -76,8 +76,14 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => { try { localStorage.setItem("hpp.preferences", JSON.stringify(prefs)); } catch { setError("无法保存显示偏好"); } }, [prefs]);
   const refreshLibrary = useCallback(async () => { setLibrary(await pluginCommand<LibraryEntry[]>("library.list")); }, []);
   const reload = useCallback(async () => {
+    let timer: number | undefined;
+    setReloading(true);
     try {
-      const list = await pluginCommand<InstalledPlugin[]>("list");
+      // A hung list() must not leave home on「正在加载…」forever; surface a retryable error instead.
+      const list = await Promise.race([
+        pluginCommand<InstalledPlugin[]>("list"),
+        new Promise<never>((_, reject) => { timer = window.setTimeout(() => reject(new Error("读取片源列表超时，请重试。")), 20000); }),
+      ]);
       setPlugins(list);
       try { localStorage.setItem("hpp.plugins", JSON.stringify(list)); } catch { /* cache is best-effort */ }
       setError("");
@@ -88,7 +94,7 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
       try { localStorage.removeItem("hpp.plugins"); } catch { /* ignore */ }
       setPlugins([]);
     }
-    finally { setReady(true); }
+    finally { window.clearTimeout(timer); setReloading(false); setReady(true); }
   }, []);
   useEffect(() => {
     void reload(); void refreshLibrary().catch(e => setError(pluginError(e)));
@@ -101,5 +107,5 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
     const index = (id: string) => { const n=prefs.order.indexOf(id);return n<0?10000:n; }; return index(a.meta.id)-index(b.meta.id);
   }), [plugins, prefs]);
   const put = useCallback(async (pluginId: string, item: MediaItem, changes = {}) => { await pluginCommand("library.put", { pluginId, item, ...changes }); await refreshLibrary(); }, [refreshLibrary]);
-  return <Ctx.Provider value={{ sourceTags, saveSourceTags, plugins, sources, library, error, ready, reload, refreshLibrary, prefs, setPrefs, put, authPrompt, clearAuth: () => setAuthPrompt(null), updates, refreshUpdates }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ sourceTags, saveSourceTags, plugins, sources, library, error, ready, reloading, reload, refreshLibrary, prefs, setPrefs, put, authPrompt, clearAuth: () => setAuthPrompt(null), updates, refreshUpdates }}>{children}</Ctx.Provider>;
 }

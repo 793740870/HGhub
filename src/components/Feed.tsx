@@ -118,7 +118,7 @@ export default function Feed({media, position, active=true, preparing=false, err
   const [scrub, setScrub] = useState<{ pct: number; target: number } | null>(null);
   const scrubTarget = useRef<number | null>(null);
   /* 移动端画面适应模式与双指缩放 */
-  const [landscapeFit, setLandscapeFit] = useState<"contain" | "cover">("contain");
+  const [landscapeCoverKey, setLandscapeCoverKey] = useState<string>();
   const [portraitCoverKey, setPortraitCoverKey] = useState<string>();
   const [zoom, setZoom] = useState({ scale: 1, x: 0, y: 0, gesturing: false });
   const swipe = useVerticalSwipe(!isDesktop && active && !controlsLocked && !panel && zoom.scale <= 1.05, preview ? onPrevious : onPreviousEpisode, preview ? onNext : onNextEpisode);
@@ -534,14 +534,15 @@ export default function Feed({media, position, active=true, preparing=false, err
   };
 
   const canFitPortrait = !isDesktop && !preview && isPortraitVideo;
-  const canFitLandscape = !isDesktop && !preview && isLandscapeVideo && !vpLandscape && !fs;
+  const canFitLandscape = !isDesktop && !preview && isLandscapeVideo;
   const canToggleFit = canFitPortrait || canFitLandscape;
   let effectiveFit: "contain" | "cover" = "contain";
   if (!isDesktop) {
     if (canFitPortrait) {
       effectiveFit = portraitCoverKey === playKey ? "cover" : "contain";
     } else if (isLandscapeVideo) {
-      effectiveFit = fs || vpLandscape ? "contain" : landscapeFit;
+      // 与竖屏一致：适应方式按 playKey 记忆，换视频/换线路即回默认。
+      effectiveFit = landscapeCoverKey === playKey ? "cover" : "contain";
     } else if (!vpLandscape && (preview || hasVideoSize)) {
       effectiveFit = "cover";
     }
@@ -549,7 +550,7 @@ export default function Feed({media, position, active=true, preparing=false, err
   const fitLabel = effectiveFit === "contain" ? "放大铺满" : "完整适应";
   const toggleVideoFit = () => {
     if (canFitPortrait) setPortraitCoverKey(effectiveFit === "contain" ? playKey : undefined);
-    else setLandscapeFit(effectiveFit === "contain" ? "cover" : "contain");
+    else setLandscapeCoverKey(effectiveFit === "contain" ? playKey : undefined);
   };
   const zoomed = zoom.scale > 1.05;
   const resetZoom = () => setZoom({ scale: 1, x: 0, y: 0, gesturing: false });
@@ -694,7 +695,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                           <ICompress size={18} />
                         </button>
                       </div>
-                      {(canFitPortrait || zoomed) && (
+                      {(canToggleFit || zoomed) && (
                         <button
                           type="button"
                           onClick={zoomed ? resetZoom : toggleVideoFit}
@@ -776,7 +777,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                     onClick={() => {
                       if (zoomed) {
                         resetZoom();
-                        if (canFitLandscape) setLandscapeFit("contain");
+                        if (canFitLandscape) setLandscapeCoverKey(undefined);
                       } else {
                         toggleVideoFit();
                       }
@@ -784,7 +785,7 @@ export default function Feed({media, position, active=true, preparing=false, err
                     className="hg-chip-strong backdrop-blur-md px-3 h-7 rounded-full text-[11.5px] font-semibold flex items-center gap-1.5 pressable elev-1">
                     {zoomed ? resetZoomLabel : fitLabel}
                   </button>
-                  {canFitLandscape && (
+                  {canFitLandscape && !vpLandscape && (
                     <button
                       type="button"
                       onClick={enterFs}
