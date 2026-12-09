@@ -176,7 +176,11 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
   const activeSources=tab==="all"?chosen:chosen.filter(p=>p.meta.id===tab);
   const failedSources = aggregate ? chosen.filter(p => errors[p.meta.id]) : [];
   const visibleFailures = tab === "all" ? failedSources : failedSources.filter(p => p.meta.id === tab);
-  const failureSummary = failedSources.length ? `${failedSources.length} 个来源请求失败` : "";
+  const pageFailureCount = failedSources.reduce((total, p) => total + (errors[p.meta.id].cursor !== undefined ? 1 : 0), 0);
+  const searchFailureCount = failedSources.length - pageFailureCount;
+  const failureLabels = [];
+  if (searchFailureCount) failureLabels.push(`${searchFailureCount} 个来源搜索失败`);
+  if (pageFailureCount) failureLabels.push(`${pageFailureCount} 个来源加载下一页失败`);
   const loading=activeSources.some(p=>busy[p.meta.id]);
   const clear=()=>{request.cancelAll();suggestRequest.cancelAll();epoch.current++;setQuery("");setSubmitted("");setPages({});setErrors({});setWarnings({});setBusy({});setChoice(null);setSuggest([]);inputRef.current?.focus();};
   const openGroup=(group:SearchHit[])=>group.length>1?setChoice(group):open(group[0].pluginId,group[0].item.id);
@@ -193,7 +197,7 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
     </div>
     {isMobile&&<button className="search-scope-trigger" aria-expanded={showScope} onClick={()=>setShowScope(v=>!v)}><ISettings size={15}/><span>搜索范围</span><strong>{prefs.searchMode==="all"?"综合 · 全部 "+chosen.length+" 个来源":"已选 "+chosen.length+" 个来源"}</strong><IChevR size={14}/></button>}
     <div className="refined-search-scroll flex-1 min-h-0 scroll-y px-4 pb-6">
-      <div className="sr-only" role="status" aria-atomic="true">{submitted && failureSummary ? `有 ${failureSummary}` : ""}</div>
+      <div className="sr-only" role="status" aria-atomic="true">{submitted && failureLabels.length ? `有 ${failureLabels.join("，")}` : ""}</div>
       <div className={`legacy-search-options refined-scope ${showScope?"is-open":""}`}><Scope kind="search" plugins={available}/><FilterControls filters={filters} values={values} change={setValues}/><button onClick={manage} className="text-primary text-xs pressable">管理插件</button></div>
       {!!suggest.length&&query!==submitted&&<div className="flex flex-wrap gap-2 mb-3" aria-label="搜索建议">{suggest.map(s=><button className="px-3 h-8 rounded-(--r-ctl) bg-s3 text-xs text-on pressable" key={s} onClick={()=>search(s)}>{s}</button>)}</div>}
       {!submitted?<div className="refined-search-idle"><div className="refined-search-recents">
@@ -207,8 +211,8 @@ export function PluginSearch({open,manage}:{open:OpenMedia;manage:()=>void}) {
       </aside></div>:<>
         {chosen.length>1&&<nav className="legacy-search-tabs flex gap-2 overflow-x-auto pb-2" aria-label="搜索结果来源"><button aria-pressed={tab==="all"} className={tab==="all"?"selected":""} onClick={()=>{setTab("all");setChoice(null);}}>全部</button>{chosen.map(p=><button key={p.meta.id} aria-pressed={tab===p.meta.id} className={tab===p.meta.id?"selected":""} onClick={()=>{setTab(p.meta.id);setChoice(null);}}>{p.meta.name}{busy[p.meta.id]?" · 加载中":` · ${pages[p.meta.id]?.items.length||0}`}</button>)}</nav>}
         <div className="refined-results-toolbar"><div className="text-[11.5px] text-mut mt-1 mb-2.5" aria-live="polite">「{submitted}」共 <span className="text-primary font-bold">{visibleGroups.length}</span> 条结果{loading?" · 搜索中…":""}</div><div className="refined-view-toggle" aria-label="结果显示方式"><button aria-pressed={viewMode==="grid"} onClick={()=>setViewMode("grid")}>海报网格</button><button aria-pressed={viewMode==="detail"} onClick={()=>setViewMode("detail")}>详细卡片</button></div></div>
-        {failureSummary && <details className="mb-3 rounded-(--r-md) bg-s2 text-xs">
-          <summary className="cursor-pointer rounded-(--r-md) px-3 py-2.5 text-mut focus-visible:outline-2 focus-visible:outline-primary">{failureSummary}</summary>
+        {!!failureLabels.length && <details className="mb-3 rounded-(--r-md) bg-s2 text-xs">
+          <summary className="cursor-pointer rounded-(--r-md) px-3 py-2.5 text-mut focus-visible:outline-2 focus-visible:outline-primary">{failureLabels.join(" · ")}</summary>
           {!!visibleFailures.length && <ul className="px-3 pb-2">
             {visibleFailures.map(p => {
               const failure = errors[p.meta.id];

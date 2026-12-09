@@ -61,7 +61,7 @@ export async function testPluginBrowsing({ page, dispatch, root, base, output, r
   assert.equal(await failureStatus.textContent(), "");
   await search("partial");
   const sourceTab = (name, count) => page.getByRole("button", { name: `${name} · ${count}`, exact: true });
-  const failureSummary = count => page.getByText(`${count} 个来源请求失败`, { exact: true });
+  const failureSummary = count => page.getByText(`${count} 个来源搜索失败`, { exact: true });
   const notFound = page.getByText("上游返回 HTTP 404", { exact: true });
   const timedOut = page.getByText("等待来源响应超时", { exact: true });
   const retry = page.getByRole("button", { name: `重试 ${names[1]}`, exact: true });
@@ -72,7 +72,7 @@ export async function testPluginBrowsing({ page, dispatch, root, base, output, r
   await sourceTab(names[2], 0).waitFor();
   assert.equal(await page.getByRole("alert").filter({ hasText: "上游返回 HTTP 404" }).count(), 0, "A failed source must not insert an alert into aggregate results");
   await failureSummary(2).waitFor();
-  assert.equal(await failureStatus.textContent(), "有 2 个来源请求失败");
+  assert.equal(await failureStatus.textContent(), "有 2 个来源搜索失败");
   const statusChanges = await failureStatus.evaluateHandle(node => {
     const updates = [];
     const observer = new MutationObserver(() => updates.push(node.textContent));
@@ -112,7 +112,7 @@ export async function testPluginBrowsing({ page, dispatch, root, base, output, r
   await retry.click();
   await page.getByRole("button", { name: /分页影院乙 · 搜索partial · 0/ }).waitFor();
   await failureSummary(1).waitFor();
-  assert.equal(await failureStatus.textContent(), "有 1 个来源请求失败");
+  assert.equal(await failureStatus.textContent(), "有 1 个来源搜索失败");
   await notFound.waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "全部", exact: true }).click();
   await successfulResult.waitFor();
@@ -127,16 +127,37 @@ export async function testPluginBrowsing({ page, dispatch, root, base, output, r
   await failureSummary(1).waitFor({ state: "hidden" });
   await sourceTab(names[0], 18).click();
   await scrollToBottom();
-  await failureSummary(1).click();
+  const paginationSummary = page.getByText("1 个来源加载下一页失败", { exact: true });
+  await paginationSummary.click();
+  assert.equal(await failureStatus.textContent(), "有 1 个来源加载下一页失败");
   await page.getByText("加载下一页失败：虚构下一页失败", { exact: true }).waitFor();
   await page.getByRole("button", { name: /分页影院甲 · 搜索recovered · 0/ }).waitFor();
   await page.screenshot({ path: join(output, "search-pagination-failure.png") });
   await page.getByRole("button", { name: `重试 ${names[0]}`, exact: true }).click();
   await page.getByRole("button", { name: /分页影院甲 · 搜索recovered · 21/ }).waitFor();
-  await failureSummary(1).waitFor({ state: "hidden" });
+  await paginationSummary.waitFor({ state: "hidden" });
+  assert.equal(await failureStatus.textContent(), "");
   const appended = (await call(ids[0])).filter(c => c.method === "search.search" && c.args.query === "recovered" && c.args.cursor);
   assert.deepEqual(appended.map(c => c.args.cursor), ["opaque:second", "opaque:second"], "Pagination retries the failed cursor, not the entire search");
-  report.passed.push("Aggregate search announces failure totals without repeating them on retry or tab changes, filters details by source, and distinguishes first-page from pagination failures while retaining results");
+
+  await search("mixed");
+  await page.getByRole("button", { name: /分页影院甲 · 搜索mixed · 0/ }).waitFor();
+  await failureSummary(1).waitFor();
+  await scrollToBottom();
+  const mixedSummary = page.getByText("1 个来源搜索失败 · 1 个来源加载下一页失败", { exact: true });
+  await mixedSummary.click();
+  assert.equal(await failureStatus.textContent(), "有 1 个来源搜索失败，1 个来源加载下一页失败");
+  await page.getByText("加载下一页失败：虚构下一页失败", { exact: true }).waitFor();
+  await timedOut.waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "全部", exact: true }).click();
+  await mixedSummary.waitFor();
+  await timedOut.waitFor();
+  await page.screenshot({ path: join(output, "search-mixed-failures.png") });
+  await page.getByRole("button", { name: `重试 ${names[0]}`, exact: true }).click();
+  await failureSummary(1).waitFor();
+  assert.equal(await failureStatus.textContent(), "有 1 个来源搜索失败");
+  await timedOut.waitFor();
+  report.passed.push("Aggregate search announces separate first-page and pagination failure counts in one disclosure, omits zero counts, and preserves results, per-source retry and tab filtering");
   await openRecommendations(page,names[0]);
   const alpha = page.getByLabel(`${names[0]}的推荐`, {exact:true});
   await alpha.getByRole("heading", {name:`分页推荐${names[0]}`,exact:true}).waitFor();

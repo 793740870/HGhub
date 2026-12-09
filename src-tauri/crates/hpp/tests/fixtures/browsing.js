@@ -45,6 +45,7 @@ export default function(hg) {
           if (meta.id.endsWith("-c")) throw new hg.PluginError("TIMEOUT", "等待来源响应超时");
           return { items: items("搜索partial", 0, 1), next: null };
         }
+        if (args.query === "mixed" && meta.id.endsWith("-c")) throw new hg.PluginError("TIMEOUT", "等待来源响应超时");
         return page("search.search", args, "搜索" + args.query);
       },
     },
