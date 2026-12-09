@@ -84,10 +84,10 @@ export default function PlayerControls({
     items[Math.min(speedIndex, items.length - 1)]?.focus();
   }, [speedOpen, speedIndex]);
 
-  /* 取菜单前后一个真正可聚焦的文档元素：排除禁用/负 tabindex/hidden/inert/不可见元素。 */
+  /* 取当前播放器控制条内、菜单前后一个真正可聚焦的元素：排除禁用/负 tabindex/hidden/inert/不可见元素。 */
   const speedMenuTabTarget = (direction: 1 | -1) => {
-    const menu = speedMenuRef.current, trigger = speedButtonRef.current;
-    const focusables = Array.from(document.querySelectorAll<HTMLElement>(
+    const menu = speedMenuRef.current, trigger = speedButtonRef.current, container = boxRef.current;
+    const focusables = Array.from((container ?? document).querySelectorAll<HTMLElement>(
       'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]'
     )).filter(el => {
       if (menu?.contains(el) || el.tabIndex < 0 || el.closest("[inert]")) return false;

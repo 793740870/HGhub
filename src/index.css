@@ -441,7 +441,8 @@ input[type="range"].hg-range::-webkit-slider-thumb { -webkit-appearance: none; w
 /* 进度条在淡出时仍保留命中区域，避免快速点击穿透到视频并触发暂停。
    仅激活播放页启用；其他隐藏按钮继续不接收点击。 */
 .player-root.is-idle .desktop-controls .desktop-seek.is-seekable { pointer-events: auto; }
-.player-root.is-idle .desktop-controls:focus-within { opacity: 1; pointer-events: auto; }
+/* 仅键盘可见焦点（:focus-visible）时保活，鼠标点击产生的焦点不会命中，避免控制条常驻。 */
+.player-root.is-idle .desktop-controls:has(:focus-visible) { opacity: 1; pointer-events: auto; }
 
 /* —— 进度条 —— */
 .desktop-seek { position: relative; height: 19px; display: flex; align-items: center; cursor: pointer; }
