@@ -57,6 +57,12 @@ export async function testWatchExperience({ page, browser, dispatch, base, ui, r
   await page.locator(".hg-watch-title h1").click();
   await page.locator(".hg-watch-title p").click();
   assert.equal(await page.evaluate(()=>window.__HPP_TEST_WINDOW_COMMANDS__.filter(c=>c.endsWith("start_dragging")).length),2,"title and subtitle both drag exactly once");
+  // Dispatch on the page so a browser Back shortcut cannot navigate the test away.
+  const keyPassesThrough = (key, modifiers = {}) => page.evaluate(({key, modifiers}) =>
+    document.body.dispatchEvent(new KeyboardEvent("keydown", {key, ...modifiers, bubbles: true, cancelable: true})),
+  {key, modifiers});
+  assert(await keyPassesThrough("ArrowLeft", {altKey: true}), "Alt+Left remains available to the browser");
+  assert.equal(await keyPassesThrough("ArrowLeft"), false, "plain Left still seeks");
   for (const label of ["画中画", "锁定播放控制", "本地收藏", "取消本地收藏"]) { if(label.includes("收藏"))continue; assert(await button(shortcuts,label).isVisible()); }
   await button(page,"窗口置顶").click(); await button(page,"取消窗口置顶").waitFor();
   await button(page,"取消窗口置顶").click();
@@ -253,6 +259,9 @@ export async function testWatchExperience({ page, browser, dispatch, base, ui, r
   await button(page, "更多").click();
   await shot(page, "desktop-more");
   await button(page.locator(".hg-more-menu"), "锁定播放控制").click();
+  assert(await keyPassesThrough("c", {ctrlKey: true}), "locking playback preserves Ctrl+C");
+  assert(await keyPassesThrough("c", {metaKey: true}), "locking playback preserves Command+C");
+  assert.equal(await keyPassesThrough("ArrowLeft"), false, "the lock still blocks plain Left");
   await button(page, "解锁播放控制").click();
   await button(page, "选集").click();
   await button(page, "第2集").click();
