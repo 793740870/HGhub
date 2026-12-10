@@ -1,13 +1,15 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { onPluginAuthFailure, onPluginAuthSuccess, pluginCommand, pluginError, type InstalledPlugin } from "./client";
 import type { MediaItem } from "./protocol";
+import type { EpisodeProgress, WatchCatalogue } from "./watchStatus";
 import { clearMetadataCache } from './metadataCache';
 import { emptyUpdateState, pendingUpdates, tickPluginUpdates, type UpdateState } from "./updateClient";
 
 import { readSourceTags, writeSourceTags, type SourceTag } from "./sourceTags";
 
 export interface LocalProgress { pluginId: string; mediaId: string; playlistId?: string; episodeId: string; positionSec: number; durationSec?: number; at: number }
-export interface LibraryEntry { pluginId: string; mediaId: string; item: MediaItem; favorite: boolean; tracking: boolean; updatedAt: number; lastProgress?: LocalProgress; latestLabel?: string }
+export interface LibraryEntry { pluginId: string; mediaId: string; item: MediaItem; favorite: boolean; tracking: boolean; updatedAt: number; lastProgress?: LocalProgress; latestLabel?: string; episodeProgress?: EpisodeProgress[] }
+interface WatchMetadata { count: number; catalogue?: WatchCatalogue }
 export interface Preferences { homeMode: "all" | "single" | "multiple"; homeIds: string[]; order: string[]; hiddenHomeIds: string[]; hiddenSections: string[]; sectionOrder: Record<string, string[]>; searchMode: "all" | "single" | "multiple"; searchIds: string[]; mature: boolean; playbackFallback: boolean; autoNext: boolean; homeAutoPlay: boolean }
 const defaults: Preferences = { homeMode: "all", homeIds: [], order: [], hiddenHomeIds: [], hiddenSections: [], sectionOrder: {}, searchMode: "all", searchIds: [], mature: false, playbackFallback: true, autoNext: true, homeAutoPlay: true };
 function readPreferences(): Preferences {
@@ -27,6 +29,8 @@ function readCachedPlugins(): InstalledPlugin[] {
   } catch { return []; }
 }
 const Ctx = createContext<{
+  watchMetadata: Record<string, WatchMetadata>;
+  observeWatchMetadata: (items: { pluginId: string; item: MediaItem; catalogue?: WatchCatalogue }[]) => void;
   sourceTags: SourceTag[]; saveSourceTags: (tags: SourceTag[]) => void;
   plugins: InstalledPlugin[]; sources: InstalledPlugin[]; library: LibraryEntry[]; error: string; ready: boolean; reloading: boolean;
   reload: () => Promise<void>; refreshLibrary: () => Promise<void>; prefs: Preferences; setPrefs: (p: Partial<Preferences>) => void;
@@ -74,7 +78,35 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
   const [prefs, setPreferences] = useState<Preferences>(readPreferences);
   const setPrefs = useCallback((p: Partial<Preferences>) => setPreferences(old => ({ ...old, ...p })), []);
   useEffect(() => { try { localStorage.setItem("hpp.preferences", JSON.stringify(prefs)); } catch { setError("无法保存显示偏好"); } }, [prefs]);
-  const refreshLibrary = useCallback(async () => { setLibrary(await pluginCommand<LibraryEntry[]>("library.list")); }, []);
+  const libraryRevision = useRef(0);
+  const refreshLibrary = useCallback(async () => {
+    const revision = ++libraryRevision.current;
+    const updated = await pluginCommand<LibraryEntry[]>("library.list");
+    if (revision === libraryRevision.current) setLibrary(updated);
+  }, []);
+  const [watchMetadata, setWatchMetadata] = useState<Record<string, WatchMetadata>>(() => {
+    try { return JSON.parse(localStorage.getItem("hpp.watchMetadata.v1") || "{}") || {}; }
+    catch { return {}; }
+  });
+  const observeWatchMetadata = useCallback((items: { pluginId: string; item: MediaItem; catalogue?: WatchCatalogue }[]) => {
+    setWatchMetadata(old => {
+      let next = old;
+      for (const { pluginId, item, catalogue } of items) {
+        const key = libraryKey(pluginId, item.id);
+        const previous = next[key];
+        const count = Math.max(previous?.count || 0, item.episodeCount || 0,
+          catalogue?.numbered.length ?? 0, ...(catalogue?.routes.map(route => route.keys.length) ?? []));
+        const current = { count, catalogue: catalogue ?? previous?.catalogue };
+        if ((!count && !catalogue) || JSON.stringify(current) === JSON.stringify(previous)) continue;
+        if (next === old) next = { ...old };
+        next[key] = current;
+      }
+      return next;
+    });
+  }, []);
+  useEffect(() => {
+    try { localStorage.setItem("hpp.watchMetadata.v1", JSON.stringify(watchMetadata)); } catch { /* metadata cache is best-effort */ }
+  }, [watchMetadata]);
   const reload = useCallback(async () => {
     let timer: number | undefined;
     setReloading(true);
@@ -107,5 +139,5 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
     const index = (id: string) => { const n=prefs.order.indexOf(id);return n<0?10000:n; }; return index(a.meta.id)-index(b.meta.id);
   }), [plugins, prefs]);
   const put = useCallback(async (pluginId: string, item: MediaItem, changes = {}) => { await pluginCommand("library.put", { pluginId, item, ...changes }); await refreshLibrary(); }, [refreshLibrary]);
-  return <Ctx.Provider value={{ sourceTags, saveSourceTags, plugins, sources, library, error, ready, reloading, reload, refreshLibrary, prefs, setPrefs, put, authPrompt, clearAuth: () => setAuthPrompt(null), updates, refreshUpdates }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ watchMetadata, observeWatchMetadata, sourceTags, saveSourceTags, plugins, sources, library, error, ready, reloading, reload, refreshLibrary, prefs, setPrefs, put, authPrompt, clearAuth: () => setAuthPrompt(null), updates, refreshUpdates }}>{children}</Ctx.Provider>;
 }
