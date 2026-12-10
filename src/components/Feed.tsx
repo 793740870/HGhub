@@ -222,6 +222,7 @@ export default function Feed({media, position, active=true, preparing=false, err
   useEffect(()=>{
     if(!active || controlsLocked)return;
     const key=(e:KeyboardEvent)=>{
+      if(e.altKey || e.ctrlKey || e.metaKey)return;
       if(e.defaultPrevented || document.querySelector("dialog[open]") || (e.target as HTMLElement).closest("input,textarea,select,button,[contenteditable=true]"))return;
       if(panel){if(e.key==="Escape"){e.preventDefault();setPanel(null);}return;}
       switch(e.key.toLowerCase()){
