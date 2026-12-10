@@ -37,7 +37,7 @@ export async function testResumeProgress({ page, dispatch, base, report }) {
       await rail.getByRole("button", {name:"首页", exact:true}).click();
       await page.getByRole("button", {name:"下一个", exact:true}).click();
     }
-    await page.locator(".mode-preview video").waitFor();
+    await page.waitForFunction(() => { const video = document.querySelector(".mode-preview video"); return video?.readyState >= 2 && video.currentTime > .1; });
     const title = await page.locator(".hg-preview-copy h1").innerText();
     assert(title in works, title);
     const stored = saved();
@@ -62,6 +62,7 @@ export async function testResumeProgress({ page, dispatch, base, report }) {
   // All histories go through the host store. The last write is the record the user resumes.
   const cases = [
     {id:"history-renamed", records:[[undefined,"later",1],["old","later",3]], label:"迁移分集", seconds:3},
+    {id:"history-newer-direct", records:[["old","later",3]], directUpdate:1, label:"迁移分集", seconds:1},
     {id:"history-exact-position", records:[["renamed","later",1],["old","later",3]], label:"迁移分集", seconds:1},
     {id:"history-known-list", records:[["renamed","shared",3]], label:"次列表重复分集", seconds:3},
     {id:"history-ambiguous", records:[["old","shared",3]], label:"首列表重复分集", seconds:0},
@@ -80,9 +81,15 @@ export async function testResumeProgress({ page, dispatch, base, report }) {
   await page.reload();
   await rail.getByRole("button", {name:"我的", exact:true}).click();
   await page.getByRole("navigation", {name:"片库分栏"}).getByRole("button", {name:/^历史/}).click();
-  for (const {id, label, seconds} of cases) {
+  for (const {id, label, seconds, directUpdate} of cases) {
     await page.locator(".hpp-local-entry").filter({hasText:id}).getByRole("button", {name:"继续观看", exact:true}).click();
-    await details.getByRole("button", {name:"继续观看", exact:true}).click();
+    const resume = details.getByRole("button", {name:"继续观看", exact:true});
+    await resume.waitFor();
+    if (directUpdate !== undefined) {
+      const updated = await dispatch({action:"library.progress.set", params:{pluginId:"fixture.resume",mediaId:id,episodeId:"later",positionSec:directUpdate}});
+      assert(updated.ok, JSON.stringify(updated));
+    }
+    await resume.click();
     const sampled = await page.waitForFunction(() => {
       const video = document.querySelector(".hg-watching video");
       if (video?.readyState >= 2 && video.currentTime > .2) { video.pause(); return video.currentTime; }

@@ -146,16 +146,18 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     saveQueue.current = write.catch(() => {});
     await write;
   };
-  // The destination's own position wins over progress from an old list or direct entry.
+  // Prefer the destination's own position; otherwise resume the latest applicable record.
   const savedProgress = async (listId: string | undefined, episodeId: string) => {
     const params = { pluginId: plugin.meta.id, mediaId, episodeId };
     const exact = await request<LocalProgress | null>('library.progress.get', { ...params, playlistId: listId });
     if (exact || !listId) return exact;
+    const direct = await request<LocalProgress | null>('library.progress.get', params);
     const last = entry?.lastProgress;
-    if (detail && last?.playlistId && last.playlistId !== listId && last.episodeId === episodeId && resumeList(detail, last)?.id === listId) {
+    if (detail && last?.playlistId && last.playlistId !== listId && last.episodeId === episodeId
+      && (!direct || last.at >= direct.at) && resumeList(detail, last)?.id === listId) {
       return last;
     }
-    return request<LocalProgress | null>('library.progress.get', params);
+    return direct;
   };
   const saveRef = useRef(save); saveRef.current = save;
   useEffect(() => { if (detail) storeMetadata(plugin, 'media.getDetail', { id: mediaId }, detail); }, [detail]);
