@@ -17,6 +17,7 @@ import { testPluginSourceSwitch } from "./test-plugin-source-switch.mjs";
 import { testPluginBrowsing } from "./test-plugin-browsing.mjs";
 import { testResolverPreferences } from "./test-plugin-resolver-preferences.mjs";
 import { testWatchStatus } from "./test-watch-status.mjs";
+import { testResumeProgress } from "./test-resume-progress.mjs";
 import { testWatchExperience } from "./test-watch-experience.mjs";
 import { testFrontend } from "./test-frontend.mjs";
 import { testSourceTags } from "./test-source-tags.mjs";
@@ -99,6 +100,8 @@ try {
     await testPreferences({ page, browser, dispatch, base, ui, output, report });
   } else if (process.argv.includes("--watch-status")) {
     await testWatchStatus({ page, dispatch, base, report });
+  } else if (process.argv.includes("--resume-progress")) {
+    await testResumeProgress({ page, dispatch, base, report });
   } else if (process.argv.includes("--experience")) {
     await testWatchExperience({ page, browser, dispatch, base, ui, root, output, report });
   } else if (process.argv.includes("--frontend")) {
