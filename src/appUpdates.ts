@@ -48,7 +48,8 @@ export async function checkAppUpdate(currentVersion: string, signal: AbortSignal
     throw new Error("无法连接 GitHub，请检查网络后重试");
   }
   if (response.status === 404) return null;
-  if (response.status === 429 || response.status === 403 && response.headers.get("x-ratelimit-remaining") === "0") {
+  if (response.status === 429 || (response.status === 403 &&
+      (response.headers.get("x-ratelimit-remaining") === "0" || response.headers.has("retry-after")))) {
     throw new Error("GitHub 请求次数已达上限，请稍后重试");
   }
   if (!response.ok) throw new Error(`检查更新失败（HTTP ${response.status}），请稍后重试`);
