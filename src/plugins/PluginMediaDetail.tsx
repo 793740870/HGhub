@@ -32,6 +32,11 @@ export function alignedEpisode(previous: Episode, episodes: Episode[]) {
   const matches = episodes.filter(e => e.episodeNumber === previous.episodeNumber && e.season === previous.season);
   return matches.length === 1 ? matches[0] : undefined;
 }
+/** The home feed saves an entry episode without a playlist; it is then located by its ID. */
+function resumeList(detail: MediaDetail, resume: LocalProgress) {
+  return detail.playlists.find(p => p.id === resume.playlistId)
+    ?? (resume.playlistId ? undefined : detail.playlists.find(p => p.episodes.some(e => e.id === resume.episodeId)));
+}
 export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, active = true, start, onSwitch, presentation = {}, entryEpisodeId, entryItem }: {
   plugin: InstalledPlugin; mediaId: string; onBack?: () => void; manage: () => void; active?: boolean; presentation?: FeedPresentation; entryEpisodeId?: string; entryItem?: MediaItem;
   start?: SourceStart; onSwitch: (pluginId: string, mediaId: string, start?: SourceStart) => void;
@@ -136,6 +141,13 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     saveQueue.current = write.catch(() => {});
     await write;
   };
+  // A list has no record of an episode first played as a direct entry; that record still says where it stopped.
+  const savedProgress = async (listId: string | undefined, episodeId: string) => {
+    const params = { pluginId: plugin.meta.id, mediaId, episodeId };
+    const exact = await request<LocalProgress | null>('library.progress.get', { ...params, playlistId: listId });
+    if (exact || !listId) return exact;
+    return request<LocalProgress | null>('library.progress.get', params);
+  };
   const saveRef = useRef(save); saveRef.current = save;
   useEffect(() => { if (detail) storeMetadata(plugin, 'media.getDetail', { id: mediaId }, detail); }, [detail]);
   useEffect(() => {
@@ -203,7 +215,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
       };
       const [preparedResult, savedResult] = await Promise.allSettled([
         prepared(),
-        reason === 'play' ? request<LocalProgress | null>('library.progress.get', { pluginId: plugin.meta.id, mediaId, playlistId: listId, episodeId: ep.id }) : Promise.resolve(null),
+        reason === 'play' ? savedProgress(listId, ep.id) : Promise.resolve(null),
       ]);
       if (preparedResult.status === 'rejected') throw preparedResult.reason;
       const r = preparedResult.value;
@@ -266,7 +278,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     let live = true;
     void (async () => {
       const resume = entry?.lastProgress;
-      let list = detail.playlists.find(p => p.id === resume?.playlistId) || detail.playlists[0];
+      let list = (resume && resumeList(detail, resume)) || detail.playlists[0];
       if (!list) { setError("暂无可播放分集"); return; }
       const wanted = entryEpisodeId || resume?.episodeId;
       const cursors = new Set<string>();
@@ -408,7 +420,7 @@ export default function PluginMediaDetail({ plugin, mediaId, onBack, manage, act
     {choices?.resolverRoute && <ResolverChooser key={choices.resolverRoute.host} route={choices.resolverRoute} busy={busy||!active} select={(resolverId,resolverHost)=>{const c=current.current;return c?play(c.ep,"switch",c.playlistId,{...selection.current,resolverId,resolverHost,resolverStreamIndex:0}):Promise.resolve(undefined);}}/>}</div></>;
   const detailPanel=detail?<><div className="legacy-detail-summary">{poster&&<img src={poster} alt=""/>}<div><h2>{detail.title}</h2><p>{plugin.meta.name}</p>{detail.score!==undefined&&<strong>{detail.score.toFixed(1)} 分</strong>}<p>{detail.episodeCount||currentList?.episodes.length||0} 集</p></div></div><h3>简介</h3><p className="hpp-description">{detail.description||"暂无简介"}</p>
     <button onClick={()=>void host.put(plugin.meta.id,detail,{tracking:!entry?.tracking}).catch(e=>setError(pluginError(e)))}>{entry?.tracking?"取消追更":"追更"}</button>
-    {resume&&<button disabled={busy} onClick={()=>{const list=detail.playlists.find(p=>p.id===resume.playlistId),ep=list?.episodes.find(e=>e.id===resume.episodeId);if(list&&ep){setPlaylist(list.id);void play(ep,"play",list.id);}else setError("上次分集暂未加载，请加载对应播放列表后选集。");}}>继续观看 · {Math.floor(resume.positionSec)} 秒</button>}
+    {resume&&<button disabled={busy} onClick={()=>{const list=resumeList(detail,resume),ep=list?.episodes.find(e=>e.id===resume.episodeId);if(list&&ep){setPlaylist(list.id);void play(ep,"play",list.id);}else setError("上次分集暂未加载，请加载对应播放列表后选集。");}}>继续观看 · {Math.floor(resume.positionSec)} 秒</button>}
     {active&&<MediaInteractions plugin={plugin} detail={detail}/>}<button onClick={manage}>管理此插件</button></>:<p>{error||"正在读取作品…"}</p>;
   const favoriteAction = () => { const item = detail || entryItem; if (item) void host.put(plugin.meta.id,item,{favorite:!entry?.favorite}).catch(e=>setError(pluginError(e))); };
   return <div className={`legacy-media-page ${fullPlayback ? "hg-watching" : homePreview ? "hg-discovering" : "hg-detail-entry"}`}>
