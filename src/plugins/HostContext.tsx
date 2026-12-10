@@ -12,6 +12,8 @@ export interface LibraryEntry { pluginId: string; mediaId: string; item: MediaIt
 interface WatchMetadata { count: number; catalogue?: WatchCatalogue }
 export interface Preferences { homeMode: "all" | "single" | "multiple"; homeIds: string[]; order: string[]; hiddenHomeIds: string[]; hiddenSections: string[]; sectionOrder: Record<string, string[]>; searchMode: "all" | "single" | "multiple"; searchIds: string[]; mature: boolean; playbackFallback: boolean; autoNext: boolean; homeAutoPlay: boolean }
 const defaults: Preferences = { homeMode: "all", homeIds: [], order: [], hiddenHomeIds: [], hiddenSections: [], sectionOrder: {}, searchMode: "all", searchIds: [], mature: false, playbackFallback: true, autoNext: true, homeAutoPlay: true };
+// 看过的元数据缓存（hpp.watchMetadata.v1）只为本机记进度服务，超长历史与已卸载插件要清掉。
+const WATCH_METADATA_LIMIT = 2000;
 function readPreferences(): Preferences {
   try {
     const raw = JSON.parse(localStorage.getItem("hpp.preferences") || "{}"), p = { ...defaults };
@@ -111,6 +113,17 @@ export function HostProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try { localStorage.setItem("hpp.watchMetadata.v1", JSON.stringify(watchMetadata)); } catch { /* metadata cache is best-effort */ }
   }, [watchMetadata]);
+  const installedPluginIds = useMemo(() => plugins.map(p => p.meta.id).join("|"), [plugins]);
+  useEffect(() => {
+    if (!installedPluginIds) return;
+    const ids = new Set(installedPluginIds.split("|"));
+    setWatchMetadata(old => {
+      const entries = Object.entries(old);
+      const kept = entries.filter(([key]) => { try { return ids.has(JSON.parse(key)[0]); } catch { return false; } });
+      const bounded = kept.slice(Math.max(0, kept.length - WATCH_METADATA_LIMIT));
+      return bounded.length === entries.length ? old : Object.fromEntries(bounded);
+    });
+  }, [installedPluginIds]);
   const reload = useCallback(async () => {
     let timer: number | undefined;
     setReloading(true);

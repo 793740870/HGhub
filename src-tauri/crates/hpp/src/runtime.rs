@@ -577,6 +577,7 @@ impl Worker {
                 let mut tasks: HashMap<String, (String, CancellationToken)> = HashMap::new();
                 let mut generation = 0u64;
                 let mut failures = 0;
+                let mut fast_rounds = 0usize;
                 let mut idle = Instant::now();
                 let mut pending_events = Vec::new();
                 loop {
@@ -699,6 +700,10 @@ impl Worker {
                     let pump = engine.pump();
                     if pump.is_err() || engine.interrupted.load(Ordering::Relaxed) {
                         let owner = engine.owner.borrow().clone();
+                        // 用户取消（前端 cancel）中断同步执行时只需重建运行时，不算运行时故障，见 #131。
+                        // 取消可能同时落在超时切片上，所以这里只看本次调用是否被取消，不看中断原因。
+                        let user_cancelled =
+                            calls.get(&owner).is_some_and(|c| c.cancel.is_cancelled());
                         let reason = pump.err().unwrap_or_else(PluginError::timeout);
                         for (id, c) in calls.drain() {
                             let e = if id == owner {
@@ -718,7 +723,9 @@ impl Worker {
                             t.cancel();
                         }
                         generation += 1;
-                        failures += 1;
+                        if !user_cancelled {
+                            failures += 1;
+                        }
                         if failures >= 3 {
                             let error = PluginError::internal(
                                 "运行时连续故障，已停止；请重试或重新启用插件",
@@ -938,8 +945,15 @@ impl Worker {
                         || !engine.finished.borrow().is_empty()
                         || (!queue.is_empty() && calls.len() < 8)
                     {
+                        // 插件持续排微任务时不要空转占满一个核心：连续快速轮转若干次后让出 1ms。
+                        fast_rounds += 1;
+                        if fast_rounds >= 64 {
+                            fast_rounds = 0;
+                            std::thread::sleep(Duration::from_millis(1));
+                        }
                         continue;
                     }
+                    fast_rounds = 0;
                     // Event-driven sleep until exact next deadline (0 Hz idle wakeups).
                     let next_deadline = if !calls.is_empty() {
                         calls
