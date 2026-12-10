@@ -99,7 +99,7 @@ function PluginManagement({ plugins, reload, focusId = "", onBack }: { plugins: 
   };
   const keyMove = (id: string, kind: "source" | "resolver", direction: -1 | 1) => {
     const ids=orderIds(kind), index=ids.indexOf(id), target=ids[index+direction];
-    if(target)commitOrder(kind,id,target,direction<0);
+    if(target)commitOrder(kind,id,target,direction>0);
   };
   return <><header className="hpp-header"><button aria-label="返回" onClick={()=>isMobile&&selectedPlugin&&tab==="installed"?setOptions(null):onBack()}><IBack size={20}/></button><div><h1>{isMobile&&selectedPlugin&&tab==="installed"?selectedPlugin.meta.name:"插件中心"}</h1>{!isMobile&&<p>管理内容来源、解析器、站点线路与 HPP 协议声明的插件界面</p>}</div>{isMobile&&<button className="plugin-mobile-import" aria-label="导入插件" onClick={()=>setTab("import")}><IPlus size={22}/></button>}</header><nav className="hpp-provider-tabs" aria-label="插件中心分栏" hidden={isMobile&&!!selectedPlugin&&tab==="installed"}>
     <div className="plugin-management-segments">
