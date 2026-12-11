@@ -35,7 +35,7 @@ function Application() {
   const open=(pluginId:string,mediaId:string)=>app.push({kind:"media",pluginId,mediaId});
   useEffect(()=>{const fn=(e:KeyboardEvent)=>{
     const target=e.target as HTMLElement;
-    if(e.defaultPrevented||document.querySelector("dialog[open]")||target.closest("input,textarea,select,[contenteditable=true],[role=dialog]"))return;
+    if(e.defaultPrevented||e.isComposing||document.querySelector("dialog[open]")||target.closest("input,textarea,select,[contenteditable=true],[role=dialog]"))return;
     if(e.key==="Escape"){if(runBack(10)){e.preventDefault();return;}if(app.fs){e.preventDefault();app.setFs(false);return;}if(document.fullscreenElement){e.preventDefault();void document.exitFullscreen();return;}if(runBack()){e.preventDefault();return;}app.pop();}
     else if(e.altKey||e.ctrlKey||e.metaKey)return;
     else if(e.key==="/"){e.preventDefault();app.setTab("search");}
