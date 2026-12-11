@@ -54,6 +54,8 @@ pnpm docs:test
 
 浏览器套件使用真实 Rust/QuickJS 和生产 React，仅用 stdio 代替 Tauri IPC；媒体由本地合成。它不等于原生窗口或实际站点验收。测试期间不要重建 Windows dev_host.exe。
 
+`pnpm test:unit`（`pnpm build` 已包含）依次执行 `tests/` 下全部 `*.test.ts`：观看状态、返回拦截、播放选择；任一文件非零即整体失败。它们只走纯 TypeScript 逻辑与内存假宿主，不代表原生窗口或实际站点验收。
+
 播放体验可单独运行 `pnpm test:experience`（或在已有 dev_host 构建上运行 `node scripts/test-plugins.mjs --experience`）。覆盖首页轻量预览、详情确认、选集分页、预览会话接续、桌面全窗口播放、移动端控制和退出恢复；分类、搜索、收藏及历史入口应先显示详情，不自动播放。截图输出到 `output/playwright/watch-experience/`。原有搜索、设置和移动手势回归运行 `pnpm test:frontend`。
 
 发布前检查：单文件与列表选装、重复导入、版本一致；搜索/首页→详情→真实分集→实际解码；第二页、切线、拖动、刷新、取消；重载与持久化。每个声称支持的平台都应验证本地会话到播放器的完整链路。
